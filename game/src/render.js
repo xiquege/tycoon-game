@@ -8,6 +8,9 @@ import {
   MAX_STAFF, HIRE_COST, SELLBACK_FRACTION, STAFF_WAGE, money, upgradeCost,
 } from './config.js';
 import { currentNetWorth } from './game.js';
+import { ACHIEVEMENTS, CAMPAIGNS } from './config.js';
+import { achievementProgress } from './achievements.js';
+import { campaignBadge, campaignDaysLeft } from './marketing.js';
 
 export const W = 1280;
 export const H = 800;
@@ -24,9 +27,10 @@ const TOP_BTNS = {
   mute: { x: 1200, y: 12, w: 56, h: 32 },
 };
 const SIDE_TABS = {
-  shop: { x: SIDE_X, y: TOP_H, w: 133, h: 36 },
-  staff: { x: SIDE_X + 133, y: TOP_H, w: 134, h: 36 },
-  ledger: { x: SIDE_X + 267, y: TOP_H, w: 133, h: 36 },
+  shop: { x: SIDE_X, y: TOP_H, w: 100, h: 36 },
+  staff: { x: SIDE_X + 100, y: TOP_H, w: 100, h: 36 },
+  ledger: { x: SIDE_X + 200, y: TOP_H, w: 100, h: 36 },
+  ads: { x: SIDE_X + 300, y: TOP_H, w: 100, h: 36 },
 };
 const CARD = { x: SIDE_X + 12, w: SIDE_W - 24, h: 96, gap: 10, y0: 104 };
 const HIRE = { x: SIDE_X + 12, y: 104, w: SIDE_W - 24, h: 44 };
@@ -47,6 +51,11 @@ function panelButtons() {
 
 function shopCardRect(i) {
   return { x: CARD.x, y: CARD.y0 + i * (CARD.h + CARD.gap), w: CARD.w, h: CARD.h };
+}
+
+/** One advertising campaign card in the Ads tab. */
+function adsCardRect(i) {
+  return { x: CARD.x, y: 104 + i * 78, w: CARD.w, h: 68 };
 }
 
 function inside(x, y, r) {
@@ -73,6 +82,7 @@ export function hitTest(game, x, y) {
   if (inside(x, y, SIDE_TABS.shop)) return { kind: 'tab', tab: 'shop' };
   if (inside(x, y, SIDE_TABS.staff)) return { kind: 'tab', tab: 'staff' };
   if (inside(x, y, SIDE_TABS.ledger)) return { kind: 'tab', tab: 'ledger' };
+  if (inside(x, y, SIDE_TABS.ads)) return { kind: 'tab', tab: 'ads' };
   // Sidebar content.
   if (x >= SIDE_X) {
     if (game.sidebarTab === 'shop') {
@@ -81,6 +91,10 @@ export function hitTest(game, x, y) {
       }
     } else if (game.sidebarTab === 'staff') {
       if (inside(x, y, HIRE)) return { kind: 'hire' };
+    } else if (game.sidebarTab === 'ads') {
+      for (let i = 0; i < CAMPAIGNS.length; i += 1) {
+        if (inside(x, y, adsCardRect(i))) return { kind: 'campaign', id: CAMPAIGNS[i].id };
+      }
     }
     return { kind: 'none' };
   }
@@ -190,6 +204,12 @@ function drawTopStrip(ctx, game) {
   ctx.fillText(`${w.emoji} ${w.name}`, 620, 28);
   ctx.fillText(`⭐ ${game.reputation.toFixed(2)}`, 760, 28);
   ctx.fillText(`👷 ${game.staff.length}/${MAX_STAFF}`, 860, 28);
+  const badge = campaignBadge(game);
+  if (badge) {
+    ctx.fillStyle = '#f7c948';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(badge, 944, 28);
+  }
   // Buttons.
   paintPill(ctx, TOP_BTNS.pause, game.paused ? '▶' : '⏸', game.paused);
   paintPill(ctx, TOP_BTNS.speed1, '1×', game.speed === 1 && !game.paused);
@@ -307,6 +327,11 @@ function drawCustomer(ctx, c) {
     ctx.font = '14px sans-serif';
     ctx.fillText('💢', c.x - 7, c.y - 26 + bob);
   }
+  if (c.vip) {
+    ctx.fillStyle = '#b98a12';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('👑 VIP', c.x - 16, c.y - 40 + bob);
+  }
 }
 
 // ---- sidebar tabs ----
@@ -382,6 +407,61 @@ function drawStaffTab(ctx, game) {
   }
 }
 
+/** The Ads tab: buy a campaign, then the milestone list below it. */
+function drawAdsTab(ctx, game) {
+  ctx.fillStyle = '#12324f';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('Advertising — demand boost while it runs', SIDE_X + 12, 116);
+  CAMPAIGNS.forEach((def, i) => {
+    const r = adsCardRect(i);
+    const left = campaignDaysLeft(game, def.id);
+    const running = left > 0;
+    const afford = !running && game.money >= def.cost;
+    ctx.fillStyle = running ? '#fff3c4' : afford ? '#ffffff' : '#efe9dc';
+    rounded(ctx, r.x, r.y, r.w, r.h, 10);
+    ctx.fill();
+    ctx.strokeStyle = running ? '#b98a12' : '#c9bfa5';
+    ctx.lineWidth = 2;
+    rounded(ctx, r.x, r.y, r.w, r.h, 10);
+    ctx.stroke();
+    ctx.font = '30px sans-serif';
+    ctx.fillText(def.emoji, r.x + 10, r.y + 48);
+    ctx.fillStyle = '#12324f';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(def.name, r.x + 52, r.y + 26);
+    ctx.font = '13px sans-serif';
+    ctx.fillStyle = '#5a6b7a';
+    ctx.fillText(`${def.days} days · demand ×${def.boost} — ${def.blurb}`, r.x + 52, r.y + 48);
+    ctx.fillStyle = running ? '#b98a12' : afford ? '#2a9d8f' : '#b03a2e';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(running ? `ON · ${left}d left` : `$${def.cost}`, r.x + r.w - 14, r.y + 26);
+    ctx.textAlign = 'left';
+  });
+  // Milestones.
+  const my = 104 + CAMPAIGNS.length * 78 + 18;
+  ctx.fillStyle = '#12324f';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(`🏆 Milestones — ${game.achievements.unlocked.length}/${ACHIEVEMENTS.length} unlocked`, SIDE_X + 12, my);
+  ctx.font = '14px sans-serif';
+  ctx.fillStyle = '#5a6b7a';
+  ctx.fillText(`👑 VIPs: ${game.vipStats.served} served · ${game.vipStats.spawned} spotted · ${game.vipStats.lost} lost`, SIDE_X + 12, my + 22);
+  let y = my + 48;
+  for (const def of ACHIEVEMENTS) {
+    const p = achievementProgress(game, def);
+    const have = def.goal === 'reputation' ? p.have.toFixed(2) : Math.floor(p.have);
+    ctx.fillStyle = p.done ? '#2a9d8f' : '#12324f';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(`${p.done ? '✅' : '⬜'} ${def.emoji} ${def.name} — ${def.text}`, SIDE_X + 12, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = p.done ? '#2a9d8f' : '#5a6b7a';
+    ctx.fillText(p.done ? `+$${def.bonus}` : `${have}/${p.want}`, SIDE_X + SIDE_W - 12, y);
+    ctx.textAlign = 'left';
+    y += 22;
+    if (y > 770) break;
+  }
+}
+
 function drawLedgerTab(ctx, game) {
   ctx.fillStyle = '#12324f';
   ctx.font = 'bold 16px sans-serif';
@@ -414,11 +494,12 @@ function drawSidebar(ctx, game) {
     ctx.fillStyle = '#12324f';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(tab === 'shop' ? '🛠️ Build' : tab === 'staff' ? '👷 Staff' : '📒 Ledger', r.x + r.w / 2, r.y + r.h / 2 + 1);
+    ctx.fillText(tab === 'shop' ? '🛠️ Build' : tab === 'staff' ? '👷 Staff' : tab === 'ledger' ? '📒 Ledger' : '📣 Ads', r.x + r.w / 2, r.y + r.h / 2 + 1);
     ctx.textAlign = 'left';
   }
   if (game.sidebarTab === 'shop') drawShopTab(ctx, game);
   else if (game.sidebarTab === 'staff') drawStaffTab(ctx, game);
+  else if (game.sidebarTab === 'ads') drawAdsTab(ctx, game);
   else drawLedgerTab(ctx, game);
 }
 
@@ -532,6 +613,16 @@ function drawPlaying(ctx, game) {
   drawTopStrip(ctx, game);
   drawSidebar(ctx, game);
   drawBottomPanel(ctx, game);
+  if (game.achievements && game.achievements.toast) {
+    ctx.fillStyle = 'rgba(18,50,79,0.92)';
+    rounded(ctx, 290, 104, 300, 36, 10);
+    ctx.fill();
+    ctx.fillStyle = '#f7c948';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(game.achievements.toast, 440, 127);
+    ctx.textAlign = 'left';
+  }
   // Event banner.
   if (game.event) {
     ctx.fillStyle = 'rgba(18,50,79,0.92)';

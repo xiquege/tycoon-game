@@ -12,6 +12,9 @@ import { logLine, newDay, stepSim } from './sim.js';
 import { createWorld, makeBuilding } from './world.js';
 import { hitTest } from './render.js';
 import { takeClicks, takeKeys } from './input.js';
+import { checkAchievements, freshAchievements } from './achievements.js';
+import { buyCampaign } from './marketing.js';
+import { freshVipStats } from './vip.js';
 
 const RESTART_SEED_JUMP = 7919;
 
@@ -50,6 +53,9 @@ export function createGame(seed) {
   newDay(game);
   game.day = 1;
   logLine(game, `Welcome to Mango Bay! You start with ${money(START_MONEY)}. Build something.`, 0);
+  game.achievements = freshAchievements();
+  game.campaigns = [];
+  game.vipStats = freshVipStats();
   return game;
 }
 
@@ -98,6 +104,7 @@ function buildAt(game, plotIndex, typeId, sound) {
   b.builtDay = game.day;
   plot.building = b;
   logLine(game, `Built ${def.name} for ${money(def.cost)}`, -def.cost);
+  checkAchievements(game, sound);
   if (sound) sound.build();
 }
 
@@ -174,6 +181,7 @@ const ACTIONS = {
   priceDown(game, _action, sound) { changePrice(game, -1, sound); },
   sell(game, _action, sound) { sellSelected(game, sound); },
   hire(game, _action, sound) { hireStaff(game, sound); },
+  campaign(game, action, sound) { buyCampaign(game, action.id, sound); },
   tab(game, action, sound) {
     game.sidebarTab = action.tab;
     if (sound) sound.click();
@@ -230,6 +238,7 @@ function handlePlayingKeys(game, keys) {
     if (k === ' ') game.paused = !game.paused;
     else if (k === '1') game.speed = 1;
     else if (k === '2') game.speed = 2;
+    else if (k === 'a' || k === 'A') game.sidebarTab = 'ads';
     else if (k === 'Escape') game.selected = null;
     else if (k === 'm' || k === 'M') game.muted = !game.muted;
   }

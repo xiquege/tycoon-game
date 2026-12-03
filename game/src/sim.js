@@ -7,6 +7,9 @@ import {
   STAFF_WAGE, WEATHERS, money,
 } from './config.js';
 import { makeCoin, makeCustomer, makeFloater, plotCenter, queueSpot } from './world.js';
+import { checkAchievements, advanceToast } from './achievements.js';
+import { activeCampaignBoost, tickCampaigns } from './marketing.js';
+import { maybeMakeVip, vipPayout, vipServedBonus, vipWalkedAway } from './vip.js';
 
 const MAX_CUSTOMERS = 26;
 const ANGRY_REP_HIT = 0.012;
@@ -64,6 +67,7 @@ function demandFor(game) {
   const dayOfWeek = (game.day - 1) % 7;
   if (dayOfWeek >= 5) d *= WEEKEND_BOOST; // weekend crowds
   if (game.event) d *= game.event.demand;
+  d *= activeCampaignBoost(game);
   d *= 0.8 + 0.5 * game.reputation;
   return d;
 }
@@ -110,6 +114,7 @@ function admitCustomer(game) {
   if (b) {
     c.building = b;
     c.state = 'arriving';
+    maybeMakeVip(game, c);
     const plot = game.world.plots[b.plot];
     c.tx = plot.x + plot.w / 2;
     c.ty = plot.y + plot.h + 14;
@@ -160,7 +165,7 @@ function serveOne(game, plot, b, dt, speed, sound) {
   if (b.serveLeft > 0) return;
   const c = b.serving;
   b.serving = null;
-  const paid = b.price;
+  const paid = vipPayout(c, b.price);
   game.money += paid;
   game.dayIncome += paid;
   b.earnedToday += paid;
@@ -174,6 +179,11 @@ function serveOne(game, plot, b, dt, speed, sound) {
   const doorPos = plotCenter(plot);
   world.coins.push(makeCoin(doorPos.x, doorPos.y, paid));
   world.floaters.push(makeFloater(doorPos.x, doorPos.y - 34, `+$${paid}`, '#2a9d8f'));
+  if (c.vip) {
+    vipServedBonus(game, c);
+    world.floaters.push(makeFloater(doorPos.x, doorPos.y - 58, '👑 VIP!', '#b98a12'));
+  }
+  checkAchievements(game, sound);
   if (sound) sound.coin();
   c.state = 'leaving';
   c.tx = 900;
@@ -200,6 +210,8 @@ function animateEffects(world, dt) {
 export function stepSim(game, dt, sound) {
   game.dayTime += dt;
   const world = game.world;
+  // Milestone toasts fade a few seconds after they pop up.
+  advanceToast(game, dt);
 
   // --- arrivals ---
   const open = openShops(game).length;
@@ -245,6 +257,7 @@ export function stepSim(game, dt, sound) {
         game.dayAngry += 1;
         game.stats.angry += 1;
         game.reputation = Math.max(0, game.reputation - ANGRY_REP_HIT);
+        vipWalkedAway(game, c);
         world.floaters.push(makeFloater(c.x, c.y - 18, '😠', '#e63946'));
       }
     }
@@ -264,6 +277,7 @@ export function stepSim(game, dt, sound) {
 
 /** Close the books on a day: upkeep, wages, summary, next day or profit. */
 export function endDay(game, sound) {
+  tickCampaigns(game);
   const open = openShops(game);
   const upkeep = open.reduce(
     (sum, b) => sum + CATALOG_BY_ID[b.type].upkeep * (1 + 0.5 * (b.level - 1)),
@@ -283,6 +297,7 @@ export function endDay(game, sound) {
     customers: game.dayCustomers,
   };
   logLine(game, `Day ${game.day}: income ${money(game.dayIncome)}, upkeep ${money(upkeep)}, wages ${money(wages)}`, profit);
+  checkAchievements(game, sound);
   if (sound) sound.dayEnd(profit >= 0);
   if (game.day >= SEASON_DAYS) {
     game.state = 'profit';

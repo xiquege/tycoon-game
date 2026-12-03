@@ -7,6 +7,11 @@ import { createInput } from './input.js';
 import { draw, H, W } from './render.js';
 import { stageShot } from './shots.js';
 import { STEP } from './config.js';
+// Milestone, advertising and VIP systems: loaded with the game, wired
+// into the economy through sim.js and the actions in game.js.
+import './achievements.js';
+import './marketing.js';
+import './vip.js';
 
 const canvas = document.getElementById('game');
 canvas.width = W;

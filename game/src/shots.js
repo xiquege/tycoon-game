@@ -9,7 +9,7 @@ import { startGame } from './game.js';
 import { makeBuilding } from './world.js';
 
 const STUB_SOUND = {
-  click() {}, coin() {}, build() {}, error() {}, hire() {},
+  click() {}, coin() {}, build() {}, error() {}, hire() {}, jingle() {},
   dayEnd() {}, fanfare() {},
 };
 
